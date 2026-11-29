@@ -157,3 +157,203 @@ python manage.py queries --number 31 --sql
 
 Homework 3 work is developed on the `hw3` branch. After completing and
 checking the work, merge `hw3` into `main` and keep the `hw3` branch.
+
+
+
+---
+
+# Blog API — Homework 4
+
+Homework 4 extends the blog project with a REST API, JWT authentication, Redis caching, and background email notifications using Celery.
+
+## Features
+
+- User registration, login, JWT refresh, and profile management.
+- Categories and tags API.
+- Published and draft posts.
+- Post ownership permissions.
+- Comments on published posts.
+- Redis cache for categories and tags.
+- Celery task for new-comment email notifications.
+
+## Requirements
+
+- Python 3.12
+- Django 5.2+
+- PostgreSQL
+- Redis
+- Dependencies listed in the project's requirements files
+
+## Setup
+
+Activate the virtual environment and install dependencies:
+
+```powershell
+.venv\Scripts\Activate.ps1
+pip install -r requirements/dev.txt
+```
+
+Apply migrations:
+
+```bash
+python manage.py migrate
+```
+
+Populate the database if needed:
+
+```bash
+python manage.py seed
+```
+
+## Redis
+
+Set the Redis URL in `.env`:
+
+```env
+BLOG_REDIS_URL=redis://localhost:6379/0
+```
+
+Start Redis with Docker:
+
+```bash
+docker start blog-redis
+```
+
+Redis is used for Django cache and as the Celery broker.
+
+## Run Django
+
+```bash
+python manage.py runserver
+```
+
+Base URL:
+
+`http://127.0.0.1:8000`
+
+API prefixes:
+
+- Authentication: `/api/auths/v1/`
+- Blog: `/api/blog/v1/`
+
+The API routes are configured without trailing slashes.
+
+## Run Celery
+
+In a separate terminal:
+
+```powershell
+celery -A settings worker --loglevel=info --pool=solo
+```
+
+Keep the worker running to process email notifications.
+
+For local development, the console email backend prints email content in the Celery worker terminal.
+
+## Authentication
+
+Login returns JWT values in response headers:
+
+- `X-Access-Token`
+- `X-Refresh-Token`
+
+Use the access token for protected requests:
+
+```http
+Authorization: Bearer <access_token>
+```
+
+The refresh endpoint returns a new access token in the `X-Access-Token` header.
+
+## API Endpoints
+
+### Authentication
+
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | `/api/auths/v1/register` | Register a user |
+| POST | `/api/auths/v1/login` | Login |
+| POST | `/api/auths/v1/token/refresh` | Refresh access token |
+| GET | `/api/auths/v1/users/me` | Get current profile |
+| PATCH | `/api/auths/v1/users/me` | Update profile |
+
+### Blog
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/api/blog/v1/categories` | List categories |
+| GET | `/api/blog/v1/tags` | List tags |
+| GET | `/api/blog/v1/posts` | List published posts |
+| GET | `/api/blog/v1/posts?category=<slug>` | Filter posts by category |
+| GET | `/api/blog/v1/posts/<id>` | Retrieve a post |
+| POST | `/api/blog/v1/posts` | Create a post |
+| PATCH | `/api/blog/v1/posts/<id>` | Update own post |
+| DELETE | `/api/blog/v1/posts/<id>` | Delete own post |
+| GET | `/api/blog/v1/posts/<id>/comments` | List comments |
+| POST | `/api/blog/v1/posts/<id>/comments` | Create a comment |
+
+## Create a Post
+
+Example request body:
+
+```json
+{
+  "title": "My first post",
+  "body": "Post content",
+  "category": 1,
+  "tags": [1, 2],
+  "status": "published"
+}
+```
+
+The API assigns the author and generates a unique slug. The client must not send `author` or `slug`.
+
+## Create a Comment
+
+Example request body:
+
+```json
+{
+  "body": "This is a comment"
+}
+```
+
+The API assigns the comment author from the authenticated user.
+
+When a user comments on another user's post, Celery queues an email notification for the post author.
+
+## Permissions
+
+- Only published posts appear in the public post list.
+- Draft posts are accessible only to their author.
+- Retrieving another user's draft returns `404 Not Found`.
+- Updating or deleting another user's post returns `403 Forbidden`.
+- Authenticated users can comment on published posts.
+- The post author does not receive an email notification for their own comment.
+
+## Redis Cache
+
+Categories and tags are cached for 10 minutes (600 seconds).
+
+## Postman
+
+Import the Postman collection:
+
+`docs/blog-api.postman_collection.json`
+
+Set the collection variables:
+
+- `base_url` — `http://127.0.0.1:8000`
+- `access_token` — access token from login response header
+- `refresh_token` — refresh token from login response header
+- `post_id` — ID of a post
+- `category_slug` — category slug
+
+## Verification
+
+```bash
+python manage.py check
+python manage.py migrate
+```
+
+Start Django, Redis, and the Celery worker in separate terminals. Test authentication, posts, comments, caching, and email notifications using Postman.
